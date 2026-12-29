@@ -47,6 +47,14 @@
  */
 
 /**
+ * @page lib_ecs 🧩 ecs
+ * @htmlonly
+ * <script>window.location.replace("ecs/index.html");</script>
+ * <noscript><a href="ecs/index.html">🧩 ecs documentation</a></noscript>
+ * @endhtmlonly
+ */
+
+/**
  * @page lib_cmake CMake modules
  * @htmlonly
  * <script>window.location.replace("cmake/index.html");</script>

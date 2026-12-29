@@ -1,6 +1,7 @@
 #include <csl/ag.hpp>
 #include <csl/ag/formatting/backend/std_format.hpp>
 #include <csl/ag/formatting/typeinfo.hpp>
+#include <csl/ecs.hpp>
 #include <csl/ensure.hpp>
 #include <csl/ensure/formatting/backend/std_format.hpp>
 #include <csl/functional.hpp>
@@ -37,6 +38,8 @@ static_assert(std::is_same_v<
 >);
 
 static_assert(csl::typeinfo::type_name_v<int> == "int");
+
+static_assert(csl::ecs::components<int, char>::index_of<char> == 1);
 
 // typeinfo bridge: csl::ag::formatting::type_name is csl::typeinfo-backed (compile-time)
 static_assert(csl::ag::formatting::type_name_v<int> == "int");

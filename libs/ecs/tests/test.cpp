@@ -1,0 +1,152 @@
+#include <csl/ecs.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstddef>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+TEST_CASE("ecs::components", "[ecs][compile_time]") {
+    using components_type = csl::ecs::components<int, double, bool>;
+
+    STATIC_REQUIRE(components_type::count == 3);
+    STATIC_REQUIRE(components_type::index_of<int> == 0);
+    STATIC_REQUIRE(components_type::index_of<double> == 1);
+    STATIC_REQUIRE(components_type::index_of<bool> == 2);
+    STATIC_REQUIRE(components_type::contains<double>);
+    STATIC_REQUIRE(not components_type::contains<char>);
+    STATIC_REQUIRE(std::is_same_v<double, components_type::type_at<1>>);
+}
+
+TEST_CASE("ecs::components_storage", "[ecs]") {
+    using storage_type = csl::ecs::components_storage<std::string, int, double>;
+    STATIC_REQUIRE(storage_type::count == 3);
+    STATIC_REQUIRE(std::is_same_v<int, storage_type::components_type::type_at<1>>);
+
+    storage_type storage;
+    storage.resize(42);
+    REQUIRE(storage.size() == 42);
+
+    storage.get<int>(1) = 13;
+    storage.get<int>(2) = 42;
+    storage.swap_index(1, 2);
+    CHECK(storage.get<int>(1) == 42);
+    CHECK(storage.get<int>(2) == 13);
+
+    storage.clear();
+    CHECK(storage.size() == 0);
+}
+
+TEST_CASE("ecs::manager: create, destroy, reorder, match a contract", "[ecs]") {
+    using manager_type = csl::ecs::manager<int, double, std::string>;
+    manager_type manager{ 5 };
+
+    { // 0
+        auto [entity, components] = manager.create_entity<>();
+        entity.is_alive = false;
+    }
+    { // 1
+        auto [entity, components] = manager.create_entity<int>();
+        std::get<0>(components) = 11;
+        CHECK(entity.id == 1);
+        CHECK(manager.entity_add_component<std::string>(entity.id, std::size_t{ 5 }, '1') == "11111");
+    }
+    { // 2
+        auto [entity, components] = manager.create_entity<>();
+        manager.entity_add_component<int>(entity.id, 22);
+        manager.destroy_entity(entity);
+    }
+    { // 3
+        const auto [entity_id, entity_persistent_id] = manager.create_index();
+        manager.entity_add_component<int>(entity_id, 33);
+    }
+    { // 4
+        manager.create_entity<double, int, std::string>(444., 44, "44444");
+    }
+    REQUIRE(manager.entities_count() == 5);
+
+    manager.reorder();
+    REQUIRE(manager.entities_count() == 3);
+
+    std::vector<std::reference_wrapper<manager_type::entity_type>> matched;
+    manager.for_each_entities(
+        csl::ecs::contract<std::string, int>{},
+        [&matched](auto & entity, std::string &, int &) { matched.push_back(entity); }
+    );
+
+    REQUIRE(matched.size() == 2);
+    CHECK(matched.at(0).get().is_alive);
+    CHECK(manager.entity_get_component<int>(matched.at(0).get()) == 11);
+    CHECK(manager.entity_get_component<std::string>(matched.at(0).get()) == "11111");
+    CHECK(matched.at(1).get().is_alive);
+    CHECK(manager.entity_get_component<int>(matched.at(1).get()) == 44);
+    CHECK(manager.entity_get_component<std::string>(matched.at(1).get()) == "44444");
+
+    // persistent ids survive a reorder
+    const auto last_index = manager.convert_to_index(4);
+    CHECK(last_index == 2);
+    CHECK(manager.entity_get_component<int>(last_index) == 44);
+}
+
+TEST_CASE("ecs::manager: create_entity from values", "[ecs]") {
+    csl::ecs::manager<int, double, std::string> manager{ 1 };
+
+    auto [entity, components] = manager.create_entity<int, std::string>(42, std::string{ "hello, world" });
+    CHECK(std::get<int &>(components) == 42);
+    CHECK(std::get<std::string &>(components) == "hello, world");
+}
+
+TEST_CASE("ecs::manager: create_entity from a tuple", "[ecs]") {
+    csl::ecs::manager<int, double, std::string> manager{ 1 };
+
+    auto [entity, components] = manager.create_entity<int, std::string>(std::forward_as_tuple(42, "hello, world"));
+    CHECK(std::get<int &>(components) == 42);
+    CHECK(std::get<std::string &>(components) == "hello, world");
+}
+
+TEST_CASE("ecs::manager: add, query and remove a component", "[ecs]") {
+    struct position{ int x; int y; };
+    csl::ecs::manager<position, double> manager{ 1 };
+
+    const auto entity_id = std::get<0>(manager.create_index());
+    CHECK(not manager.entity_has_component<position>(entity_id));
+    CHECK_THROWS_AS(manager.entity_get_component<position>(entity_id), std::runtime_error);
+
+    manager.entity_add_component<position>(entity_id, 1, 2);
+    CHECK(manager.entity_has_component<position>(entity_id));
+    CHECK(manager.entity_has_components<position>(entity_id));
+    CHECK(not manager.entity_has_components<position, double>(entity_id));
+    CHECK(manager.entity_get_component<position>(entity_id).y == 2);
+
+    manager.entity_remove_component<position>(entity_id);
+    CHECK(not manager.entity_has_component<position>(entity_id));
+}
+
+TEST_CASE("ecs::manager: capacity grows on demand", "[ecs]") {
+    csl::ecs::manager<int> manager{ 0 };
+
+    for (int value = 0; value < 10; ++value)
+        manager.create_entity<int>(value);
+
+    REQUIRE(manager.entities_count() == 10);
+    CHECK(manager.entity_get_component<int>(0) == 0);
+    CHECK(manager.entity_get_component<int>(9) == 9);
+}
+
+TEST_CASE("ecs::manager: const access", "[ecs]") {
+    csl::ecs::manager<int, char> manager{ 2 };
+    manager.create_entity<int>(1);
+    manager.create_entity<int, char>(2, 'b');
+
+    int sum = 0;
+    std::as_const(manager).for_each_entities(
+        csl::ecs::contract<int>{},
+        [&sum](const auto &, const int & value) { sum += value; }
+    );
+    CHECK(sum == 3);
+}

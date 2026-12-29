@@ -1,0 +1,46 @@
+# csl::ecs
+
+Entity-component-system pattern for C++20/23.
+
+Part of [CppShelf](https://github.com/GuillaumeDua/CppShelf) - a collection of single-header, header-only C++ libraries.
+
+## Include
+
+```cpp
+#include <csl/ecs.hpp>
+```
+
+## Usage
+
+`csl::ecs::manager<components...>` owns the entities and one contiguous storage per component type.  
+Component types are unique, default-constructible, and not `bool`.
+
+```cpp
+struct position{ float x, y; };
+struct velocity{ float x, y; };
+
+csl::ecs::manager<position, velocity> world{ 8 }; // initial capacity
+
+world.create_entity<position>(position{ 0.f, 0.f });
+world.create_entity<position, velocity>(position{ 0.f, 0.f }, velocity{ 1.f, 2.f });
+
+// visits only the entities that hold every component of the contract
+world.for_each_entities(
+    csl::ecs::contract<position, velocity>{},
+    [](auto & entity, position & where, velocity & speed) {
+        where.x += speed.x;
+        where.y += speed.y;
+    }
+);
+```
+
+## Entity identifiers
+
+| Identifier      | Meaning                          | After `reorder()`                             |
+| --------------- | -------------------------------- | --------------------------------------------- |
+| `id`            | index of the entity in storage   | may designate another entity                  |
+| `persistent_id` | stable handle                    | resolved to an `id` by `convert_to_index()`   |
+
+`destroy_entity(id)` marks an entity as dead; `reorder()` then compacts the storage.  
+Call `reorder()` after destroying entities and before iterating.  
+References to entities and components are invalidated by `reorder()`, and by any creation that grows the capacity.

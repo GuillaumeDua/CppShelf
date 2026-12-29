@@ -15,6 +15,7 @@ body:
         - functional
         - typeinfo
         - ensure
+        - ecs
         - cmake / build system
         - CI
         - other

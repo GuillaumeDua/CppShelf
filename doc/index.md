@@ -17,6 +17,7 @@ Collection of single-header, header-only C++ libraries *(a single-header core pe
 | 🔬 [functional](https://github.com/GuillaumeDua/CppShelf/tree/main/libs/functional) | Function & overload traits                  | @subpage lib_functional |  ❌   |  ✅   |   ✅    |
 | 🔎 [typeinfo](https://github.com/GuillaumeDua/CppShelf/tree/main/libs/typeinfo)     | Compile-time demangler for types & values   | @subpage lib_typeinfo   |  ❌   |  ✅   |   ✅    |
 | ☔ [ensure](https://github.com/GuillaumeDua/CppShelf/tree/main/libs/ensure)          | Interface-safety, configurable strong types | @subpage lib_ensure     |  ✅   |  ✅   |   ✅    |
+| 🧩 [ecs](https://github.com/GuillaumeDua/CppShelf/tree/main/libs/ecs)               | Entity-component-system pattern             | @subpage lib_ecs        |  ❌   |  ✅   |   ✅    |
 
 ---
 

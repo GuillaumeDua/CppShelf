@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS        OFF)
 
 # Consumes a *pre-installed* csl (see build.sh, which installs csl into a directory and points
 # CMAKE_PREFIX_PATH at it). Nothing here references the csl source tree.
-find_package(csl REQUIRED COMPONENTS ag ensure functional mp typeinfo wf)
+find_package(csl REQUIRED COMPONENTS ag ecs ensure functional mp typeinfo wf)
 
 # The aggregate meta-target is available for a component-less find_package(csl).
 find_package(csl REQUIRED)
@@ -19,6 +19,7 @@ add_executable(${PROJECT_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/../main.cpp)
 target_link_libraries(${PROJECT_NAME}
     PRIVATE
         csl::ag
+        csl::ecs
         csl::ensure
         csl::functional
         csl::mp

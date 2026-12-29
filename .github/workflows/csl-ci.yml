@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        CSL_component: [ ag, ensure, functional, mp, typeinfo, wf ]
+        CSL_component: [ ag, ecs, ensure, functional, mp, typeinfo, wf ]
         configuration:
           # clang + libstdc++
           - { preset: clang-libstdcxx, compiler: clang, version: 18            }

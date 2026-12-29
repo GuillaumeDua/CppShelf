@@ -96,6 +96,13 @@ See project's
 [documentation](https://guillaumedua.github.io/CppShelf/ensure/),
 [dashboard](https://github.com/users/GuillaumeDua/projects/4)
 
+### 🧩 [ecs](https://github.com/GuillaumeDua/CppShelf/blob/main/libs/ecs/includes/ecs/csl/ecs.hpp)
+
+**Entity-component-system** pattern: contiguous per-component storage, iterated by required components.
+
+See project's
+[documentation](https://guillaumedua.github.io/CppShelf/ecs/)
+
 ---
 
 <img src="https://raw.githubusercontent.com/isocpp/logos/master/cpp_logo.svg" alt="" align="left" width="25" height="25" style="Padding: 5px"/>
@@ -110,6 +117,7 @@ See project's
 | 🔬 functional | ❌   | ✅   | ✅    |
 | 🔎 typeinfo   | ❌   | ✅   | ✅    |
 | ☔ ensure     | ✅   | ✅   | ✅    |
+| 🧩 ecs        | ❌   | ✅   | ✅    |
 
 > 💡 Note that implementation details might changes from a version to another,  
 > and in some cases, the source file itself.

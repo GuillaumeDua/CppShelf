@@ -1,0 +1,20 @@
+@INCLUDE               = doc/Doxyfile
+
+PROJECT_NAME           = "🧩 csl::ecs"
+PROJECT_BRIEF          = "Entity-component-system pattern."
+
+OUTPUT_DIRECTORY       = ./doc/output/ecs
+
+STRIP_FROM_PATH        = ./libs/ecs/includes/ecs
+STRIP_FROM_INC_PATH    = ./libs/ecs/includes/ecs
+
+INPUT                  = ./libs/ecs/includes/ecs \
+                         ./libs/ecs/README.md
+
+USE_MDFILE_AS_MAINPAGE = ./libs/ecs/README.md
+
+INCLUDE_PATH           = ./libs/ecs/includes/ecs
+
+EXCLUDE_SYMBOLS        = *::details::*
+
+EXAMPLE_PATH           = ./libs/ecs/examples
