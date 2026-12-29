@@ -196,6 +196,65 @@ TEST_CASE("ecs::manager: add, query and remove a component", "[ecs]") {
     CHECK(not manager.entity_has_component<position>(entity_id));
 }
 
+struct instance_counter {
+    instance_counter() { ++alive_count; }
+    explicit instance_counter(int number) : value{ number } {
+        if (number < 0)
+            throw std::invalid_argument{ "negative" };
+        ++alive_count;
+    }
+    instance_counter(const instance_counter & other) : value{ other.value } { ++alive_count; }
+    instance_counter & operator=(const instance_counter &) = default;
+    ~instance_counter() { --alive_count; }
+
+    int value = 0;
+    static inline int alive_count = 0;
+};
+
+TEST_CASE("ecs::manager: adding a component does not leak the previous one", "[ecs]") {
+    REQUIRE(instance_counter::alive_count == 0);
+    {
+        csl::ecs::manager<instance_counter> manager{ 1 };
+        const auto entity_id = std::get<0>(manager.create_index());
+
+        manager.entity_add_component<instance_counter>(entity_id, 1);
+        manager.entity_add_component<instance_counter>(entity_id, 2);
+        CHECK(manager.entity_get_component<instance_counter>(entity_id).value == 2);
+        CHECK(instance_counter::alive_count == 1);
+    }
+    CHECK(instance_counter::alive_count == 0);
+}
+
+TEST_CASE("ecs::manager: a component constructor that throws changes nothing", "[ecs]") {
+    csl::ecs::manager<instance_counter> manager{ 1 };
+    const auto entity_id = std::get<0>(manager.create_index());
+
+    CHECK_THROWS_AS(manager.entity_add_component<instance_counter>(entity_id, -1), std::invalid_argument);
+    CHECK(not manager.entity_has_component<instance_counter>(entity_id));
+
+    manager.entity_add_component<instance_counter>(entity_id, 1);
+    CHECK_THROWS_AS(manager.entity_add_component<instance_counter>(entity_id, -1), std::invalid_argument);
+    CHECK(manager.entity_get_component<instance_counter>(entity_id).value == 1);
+}
+
+TEST_CASE("ecs::manager: a component can be replaced from its own value", "[ecs]") {
+    csl::ecs::manager<std::string> manager{ 1 };
+    const auto entity_id = std::get<0>(manager.create_index());
+
+    auto & text = manager.entity_add_component<std::string>(entity_id, "longer than the small string buffer");
+    manager.entity_add_component<std::string>(entity_id, text, std::size_t{ 12 });
+    CHECK(text == "the small string buffer");
+}
+
+TEST_CASE("ecs::manager: a component constructible with braces only", "[ecs]") {
+    using component_type = std::vector<int>;
+    STATIC_REQUIRE(not std::is_constructible_v<component_type, int, int, int>);
+
+    csl::ecs::manager<component_type> manager{ 1 };
+    const auto entity_id = std::get<0>(manager.create_index());
+    CHECK(manager.entity_add_component<component_type>(entity_id, 1, 2, 3) == component_type{ 1, 2, 3 });
+}
+
 template <std::size_t>
 struct tag{};
 

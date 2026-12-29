@@ -26,7 +26,7 @@ When `<csl/mp.hpp>` is included first, `csl::ecs` uses its type traits and algor
 ## Usage
 
 `csl::ecs::manager<components...>` owns the entities and one contiguous storage per component type.  
-Component types are unique, default-constructible, and not `bool`.
+Component types are unique, default-constructible, move-assignable, and not `bool`.
 
 ```cpp
 struct position{ float x, y; };

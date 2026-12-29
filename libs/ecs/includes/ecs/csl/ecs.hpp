@@ -14,7 +14,6 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
-#include <new>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
@@ -353,34 +352,20 @@ namespace csl::ecs {
         template <typename component, typename... component_args_types>
         auto & entity_add_component(id_type id, component_args_types &&... component_args) {
             static_assert(components_type::template contains<component>);
-            static_assert(
-                std::is_constructible_v<component, decltype(component_args)...>
-                or details::mp::brace_constructible_from<component, decltype(component_args)...>
-            );
 
-            auto & entity                                                         = entities.at(id);
-            entity.components_mask[components_type::template index_of<component>] = true;
-
-            // BUG: the live object in the slot is not destroyed first, so it leaks what it owns (e.g. std::string)
+            auto & entity          = entities.at(id);
             auto & component_value = components.template get<component>(entity.id);
-            if constexpr (std::is_constructible_v<component, decltype(component_args)...>) {
-                new (&component_value)
-                    component(std::forward<component_args_types>(component_args)...);
-            }
-            else if constexpr (
-                details::mp::brace_constructible_from<component, decltype(component_args)...>
-            ) {
-                new (&component_value)
-                    component{std::forward<component_args_types>(component_args)...};
-            }
 
-            // `in-place new` vs `move temporary`
-            // clang 6.0 (O3) : 1.1 times faster
-            // http://quick-bench.com/-SmOBKMORqiRQblURvp9O8vOpiU
-            // GCC-8.2   (O3) : 1.4 times faster
-            // http://quick-bench.com/_xs-64Ofc9l8Vn2fMRvTqCOYQNg
-            // also, generate way less assembly
-            // https://godbolt.org/z/-6KJWm
+            // The slot always holds a live object: so we assign to it rather than constructing over it.
+            // See benchmark against destroy-then-construct and placement new here: https://godbolt.org/z/MjPP7cb49
+            if constexpr (std::is_constructible_v<component, component_args_types...>)
+                component_value = component(std::forward<component_args_types>(component_args)...);
+            else if constexpr (details::mp::brace_constructible_from<component, component_args_types...>)
+                component_value = component{std::forward<component_args_types>(component_args)...};
+            else
+                static_assert(false, "csl::ecs::manager::entity_add_component: component is not constructible from these arguments");
+
+            entity.components_mask[components_type::template index_of<component>] = true;
             return component_value;
         }
         template <typename component>
