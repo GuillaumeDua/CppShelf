@@ -78,6 +78,19 @@ namespace csl::ecs::details::mp {
 #endif
 } // namespace csl::ecs::details::mp
 
+namespace csl::ecs::details {
+    /// @brief Constructs a T with parentheses if possible, with braces otherwise
+    template <typename T, typename... Ts>
+    [[nodiscard]] constexpr T construct(Ts &&... args) {
+        if constexpr (std::is_constructible_v<T, Ts...>)
+            return T(std::forward<Ts>(args)...);
+        else if constexpr (mp::brace_constructible_from<T, Ts...>)
+            return T{ std::forward<Ts>(args)... };
+        else
+            static_assert(false, "csl::ecs::details::construct: T is not constructible from these arguments");
+    }
+}
+
 namespace csl::ecs {
     using id_type            = std::size_t;
     using persistent_id_type = std::size_t;
@@ -358,12 +371,7 @@ namespace csl::ecs {
 
             // The slot always holds a live object: so we assign to it rather than constructing over it.
             // See benchmark against destroy-then-construct and placement new here: https://godbolt.org/z/MjPP7cb49
-            if constexpr (std::is_constructible_v<component, component_args_types...>)
-                component_value = component(std::forward<component_args_types>(component_args)...);
-            else if constexpr (details::mp::brace_constructible_from<component, component_args_types...>)
-                component_value = component{std::forward<component_args_types>(component_args)...};
-            else
-                static_assert(false, "csl::ecs::manager::entity_add_component: component is not constructible from these arguments");
+            component_value = details::construct<component>(std::forward<component_args_types>(component_args)...);
 
             entity.components_mask[components_type::template index_of<component>] = true;
             return component_value;
