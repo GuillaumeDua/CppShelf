@@ -161,6 +161,36 @@ TEST_CASE("ecs::manager: reorder keeps components attached to their entity", "[e
     check_components(21);
 }
 
+TEST_CASE("ecs::manager: for_each_entities skips dead entities", "[ecs]") {
+    csl::ecs::manager<int> manager{ 4 };
+    for (int value = 0; value < 4; ++value)
+        manager.create_entity<int>(value);
+    manager.destroy_entity(1);
+
+    std::vector<int> visited;
+    SECTION("destroyed before iterating") {
+        manager.for_each_entities(csl::ecs::contract<int>{}, [&](auto &, int & value) { visited.push_back(value); });
+        CHECK(visited == std::vector{ 0, 2, 3 });
+    }
+    SECTION("const access") {
+        std::as_const(manager).for_each_entities(
+            csl::ecs::contract<int>{},
+            [&](const auto &, const int & value) { visited.push_back(value); }
+        );
+        CHECK(visited == std::vector{ 0, 2, 3 });
+    }
+    SECTION("destroyed by the callback") {
+        manager.for_each_entities(csl::ecs::contract<int>{}, [&](auto & entity, int & value) {
+            visited.push_back(value);
+            if (value == 0) {
+                manager.destroy_entity(entity.id);
+                manager.destroy_entity(2);
+            }
+        });
+        CHECK(visited == std::vector{ 0, 3 });
+    }
+}
+
 TEST_CASE("ecs::manager: create_entity from values", "[ecs]") {
     csl::ecs::manager<int, double, std::string> manager{ 1 };
 

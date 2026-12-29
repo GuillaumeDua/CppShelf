@@ -409,12 +409,14 @@ namespace csl::ecs {
         template <typename function_type>
         void for_each_entities(function_type func) { // for each (alive) entities
             for (id_type index{0}; index < entity_creation_index; ++index)
-                func(entity_at(index));
+                if (auto & entity = entities.at(index); entity.is_alive)
+                    func(entity);
         }
         template <typename function_type>
         void for_each_entities(function_type func) const {
             for (id_type index{0}; index < entity_creation_index; ++index)
-                func(entity_at(index));
+                if (auto & entity = entities.at(index); entity.is_alive)
+                    func(entity);
         }
         template <typename function_type, typename... requiered_components>
         void for_each_entities(contract<requiered_components...>, function_type func) {

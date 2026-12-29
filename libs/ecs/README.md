@@ -55,5 +55,6 @@ world.for_each_entities(
 | `persistent_id` | stable handle                    | resolved to an `id` by `convert_to_index()`   |
 
 `destroy_entity(id)` marks an entity as dead; `reorder()` then compacts the storage.  
-Call `reorder()` after destroying entities and before iterating.  
+`for_each_entities` skips dead entities, so calling `reorder()` before iterating is optional.  
+Its callback may destroy entities, but must not create any nor call `reorder()`.  
 References to entities and components are invalidated by `reorder()`, and by any creation that grows the capacity.
