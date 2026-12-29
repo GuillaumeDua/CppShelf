@@ -36,6 +36,13 @@ Factory functions mirror the standard:
 
 ---
 
+## type_pack<Ts...>
+
+An empty type that carries a list of types, which may be incomplete, `void`, or duplicated.  
+It is not tuple-like.
+
+---
+
 ## Algorithms - csl::mp::functions
 
 All algorithms operate on a value of any `tuple_like` type (including `csl::mp::tuple`, `std::tuple`, `std::pair`, `std::array`).
@@ -112,6 +119,7 @@ Compile-time operations on the element types of any `tuple_like`. All produce a 
 | `tuple_like<T>`                          | Satisfies the P2165 tuple-like interface  |
 | `pair_like<T>`                           | `tuple_like` with exactly 2 elements      |
 | `instance<ttp, T>`                       | `T` is an instantiation of template `ttp` |
+| `brace_constructible_from<T, Us...>`     | `T{ Us... }` is well-formed               |
 | `non_narrowing_constructible_from<T, U>` | Construction without narrowing            |
 
 ---

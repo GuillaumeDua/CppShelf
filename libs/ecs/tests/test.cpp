@@ -1,3 +1,10 @@
+#if not defined(CSL_ECS_TEST__WITH_MP)
+# error "CSL_ECS_TEST__WITH_MP must be defined to 0 or 1"
+#endif
+
+#if CSL_ECS_TEST__WITH_MP
+# include <csl/mp.hpp>
+#endif
 #include <csl/ecs.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -11,6 +18,34 @@
 #include <utility>
 #include <vector>
 
+#if CSL_ECS_TEST__WITH_MP
+TEST_CASE("ecs: uses csl::mp when included first", "[ecs][compile_time]") {
+    using tuple_type = std::tuple<int, char>;
+    STATIC_REQUIRE(&csl::ecs::details::mp::index_of_v<tuple_type, char> == &csl::mp::type_traits::index_of_v<tuple_type, char>);
+    STATIC_REQUIRE(std::is_same_v<csl::ecs::details::mp::type_pack<int, char>, csl::mp::type_pack<int, char>>);
+}
+#elif defined(CSL_MP__INCLUDED)
+# error "the standalone tests must not include csl::mp"
+#endif
+
+template <typename components_type, typename T>
+concept has_index_of = requires { components_type::template index_of<T>; };
+
+TEST_CASE("ecs: type-list utilities", "[ecs][compile_time]") {
+    namespace mp = csl::ecs::details::mp;
+
+    STATIC_REQUIRE(mp::is_uniqued_v<std::tuple<>>);
+    STATIC_REQUIRE(mp::is_uniqued_v<std::tuple<int, char>>);
+    STATIC_REQUIRE(not mp::is_uniqued_v<std::tuple<int, char, int>>);
+    STATIC_REQUIRE(not mp::contains_v<std::tuple<>, int>);
+    STATIC_REQUIRE(mp::index_of_v<std::tuple<int, char, int>, int> == 0);
+    STATIC_REQUIRE(mp::index_of_v<std::tuple<int, char>, bool> == 2);
+
+    auto values = std::tuple{ 1, 2. };
+    mp::for_each(values, [](auto & value) { value *= 2; });
+    CHECK(values == std::tuple{ 2, 4. });
+}
+
 TEST_CASE("ecs::components", "[ecs][compile_time]") {
     using components_type = csl::ecs::components<int, double, bool>;
 
@@ -18,6 +53,8 @@ TEST_CASE("ecs::components", "[ecs][compile_time]") {
     STATIC_REQUIRE(components_type::index_of<int> == 0);
     STATIC_REQUIRE(components_type::index_of<double> == 1);
     STATIC_REQUIRE(components_type::index_of<bool> == 2);
+    STATIC_REQUIRE(has_index_of<components_type, bool>);
+    STATIC_REQUIRE(not has_index_of<components_type, char>);
     STATIC_REQUIRE(components_type::contains<double>);
     STATIC_REQUIRE(not components_type::contains<char>);
     STATIC_REQUIRE(std::is_same_v<double, components_type::type_at<1>>);
@@ -119,12 +156,32 @@ TEST_CASE("ecs::manager: add, query and remove a component", "[ecs]") {
 
     manager.entity_add_component<position>(entity_id, 1, 2);
     CHECK(manager.entity_has_component<position>(entity_id));
+    CHECK(manager.entity_has_components<>(entity_id));
     CHECK(manager.entity_has_components<position>(entity_id));
     CHECK(not manager.entity_has_components<position, double>(entity_id));
     CHECK(manager.entity_get_component<position>(entity_id).y == 2);
 
     manager.entity_remove_component<position>(entity_id);
     CHECK(not manager.entity_has_component<position>(entity_id));
+}
+
+template <std::size_t>
+struct tag{};
+
+template <std::size_t... indexes>
+auto make_tags_manager(std::index_sequence<indexes...>) -> csl::ecs::manager<tag<indexes>...>;
+
+TEST_CASE("ecs::manager: more components than bits in a word", "[ecs]") {
+    decltype(make_tags_manager(std::make_index_sequence<100>{})) manager{ 1 };
+
+    const auto entity_id = std::get<0>(manager.create_index());
+    manager.entity_add_component<tag<2>>(entity_id);
+    manager.entity_add_component<tag<70>>(entity_id);
+
+    CHECK(manager.entity_has_components<tag<2>, tag<70>>(entity_id));
+    CHECK(manager.entity_has_components<tag<70>, tag<2>>(entity_id));
+    CHECK(not manager.entity_has_components<tag<2>, tag<71>>(entity_id));
+    CHECK(not manager.entity_has_components<tag<6>, tag<70>>(entity_id));
 }
 
 TEST_CASE("ecs::manager: capacity grows on demand", "[ecs]") {

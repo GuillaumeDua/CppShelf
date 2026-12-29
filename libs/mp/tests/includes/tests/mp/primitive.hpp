@@ -23,6 +23,7 @@ namespace test::concepts::fwd_ref {
     static_assert(not csl::mp::concepts::fwd_ref<int&, int&>);
 }
 #include <string>
+#include <vector>
 namespace test::concepts::instance {
     static_assert(csl::mp::concepts::instance<std::vector<int>, std::vector>);
     static_assert(csl::mp::concepts::instance<std::string, std::basic_string>);

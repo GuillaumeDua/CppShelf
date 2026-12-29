@@ -12,6 +12,7 @@
 #include <bitset>
 #include <cassert>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <new>
 #include <stdexcept>
@@ -20,42 +21,66 @@
 #include <utility>
 #include <vector>
 
+// csl::mp is used when it is included before this header. Otherwise, the subset below stands in for it.
+//
+// WARNING: ODR - include <csl/mp.hpp> before this header either in every translation unit of a program, or in none.
 namespace csl::ecs::details::mp {
+#if defined(CSL_MP__INCLUDED)
+    using csl::mp::type_traits::contains_v;
+    using csl::mp::type_traits::index_of_v;
+    using csl::mp::type_traits::is_uniqued_v;
+    using csl::mp::functions::for_each;
+    using csl::mp::concepts::brace_constructible_from;
+    using csl::mp::type_pack;
+#else
+    // Adapted from csl::mp, restricted to std::tuple. Keep the semantics in sync.
+    template <typename, typename>
+    struct contains;
+    template <typename... Ts, typename T>
+    struct contains<std::tuple<Ts...>, T>: std::bool_constant<(false or ... or std::is_same_v<T, Ts>)> {};
+    template <typename tuple_type, typename T>
+    constexpr static auto contains_v = contains<tuple_type, T>::value;
+
+    // index of the first occurence of T, if any, and tuple_size otherwise
+    template <typename, typename>
+    struct index_of;
+    template <typename... Ts, typename T>
+    struct index_of<std::tuple<Ts...>, T>: std::integral_constant<std::size_t, [] {
+        std::size_t index{0};
+        static_cast<void>((false or ... or (std::is_same_v<T, Ts> or (++index, false))));
+        return index;
+    }()> {};
+    template <typename tuple_type, typename T>
+    constexpr static auto index_of_v = index_of<tuple_type, T>::value;
+
+    template <typename>
+    struct is_uniqued;
     template <typename... Ts>
+    struct is_uniqued<std::tuple<Ts...>> {
+    private:
+
+        template <typename T>
+        constexpr static std::size_t count = (std::size_t{0} + ... + std::size_t{std::is_same_v<T, Ts>});
+
+    public:
+
+        constexpr static bool value = (true and ... and (count<Ts> == 1));
+    };
+    template <typename tuple_type>
+    constexpr static auto is_uniqued_v = is_uniqued<tuple_type>::value;
+
+    template <typename...>
     struct type_pack {};
 
-    template <typename T, typename... Ts>
-    constexpr static inline bool contains_v = (std::is_same_v<T, Ts> or ...);
-
-    template <typename T, typename... Ts>
-    constexpr static inline std::size_t count_of_v = (std::size_t{std::is_same_v<T, Ts>} + ... + 0);
-
-    template <typename... Ts>
-    constexpr static inline bool are_unique_v = ((count_of_v<Ts, Ts...> == 1) and ...);
-
-    template <typename T, typename... Ts>
-    requires(contains_v<T, Ts...>)
-    constexpr static inline std::size_t index_of_v = []() consteval {
-        std::size_t index{0};
-        static_cast<void>(((std::is_same_v<T, Ts> or (++index, false)) or ...));
-        return index;
-    }();
-
-    template <typename T, typename... Args>
-    concept brace_constructible_from = requires { T{std::declval<Args>()...}; };
-
-    /// @brief Bit `i` is set when the `i`-th type of `Ts` is one of `Us`.
-    template <typename... Ts, typename... Us>
-    auto as_bitset(type_pack<Ts...>, type_pack<Us...>) {
-        std::bitset<sizeof...(Ts)> result;
-        (result.set(index_of_v<Us, Ts...>), ...);
-        return result;
-    }
+    template <typename To, typename... From>
+    concept brace_constructible_from = requires { To{std::declval<From>()...}; };
 
     template <typename... Ts, typename F>
-    void for_each(std::tuple<Ts...> & value, F && function) {
-        std::apply([&function](auto &... elements) { (function(elements), ...); }, value);
+    constexpr auto for_each(std::tuple<Ts...> & value, F && function) {
+        std::apply([&function](auto &... elements) { (std::invoke(function, elements), ...); }, value);
+        return function;
     }
+#endif
 } // namespace csl::ecs::details::mp
 
 namespace csl::ecs {
@@ -65,16 +90,17 @@ namespace csl::ecs {
     template <typename... ts_components>
     struct components { // MP helper for component types
 
-        static_assert(details::mp::are_unique_v<ts_components...>);
+        static_assert(details::mp::is_uniqued_v<std::tuple<ts_components...>>);
 
         constexpr static inline auto count = sizeof...(ts_components);
         template <typename T>
-        constexpr static inline auto index_of = details::mp::index_of_v<T, ts_components...>;
+        requires(details::mp::contains_v<std::tuple<ts_components...>, T>)
+        constexpr static inline auto index_of = details::mp::index_of_v<std::tuple<ts_components...>, T>;
         template <std::size_t index>
         using type_at = std::tuple_element_t<index, std::tuple<ts_components...>>;
 
         template <typename T>
-        constexpr static inline bool contains = details::mp::contains_v<T, ts_components...>;
+        constexpr static inline bool contains = details::mp::contains_v<std::tuple<ts_components...>, T>;
 
         using mask_type = std::bitset<sizeof...(ts_components)>;
 
@@ -84,7 +110,7 @@ namespace csl::ecs {
     template <typename... ts_components>
     struct entity { // todo : private members, friendship with manager ?
 
-        static_assert(details::mp::are_unique_v<ts_components...>);
+        static_assert(details::mp::is_uniqued_v<std::tuple<ts_components...>>);
         using components_type = components<ts_components...>;
 
         operator id_type() const { return id; }
@@ -105,7 +131,7 @@ namespace csl::ecs {
     template <typename... ts_components>
     struct components_storage { // per-component contiguous storage
 
-        static_assert(details::mp::are_unique_v<ts_components...>);
+        static_assert(details::mp::is_uniqued_v<std::tuple<ts_components...>>);
         static_assert((std::is_default_constructible_v<ts_components> && ...));
         // refs are not default-constructible
         static_assert(not std::disjunction_v<std::is_reference<ts_components>...>);
@@ -158,7 +184,7 @@ namespace csl::ecs {
     template <typename... ts_components>
     struct contract { // establish a contract. e.g a requierement
 
-        static_assert(details::mp::are_unique_v<ts_components...>);
+        static_assert(details::mp::is_uniqued_v<std::tuple<ts_components...>>);
         using components_type = components<ts_components...>;
         using parameters      = std::tuple<ts_components &...>;
     };
@@ -167,7 +193,7 @@ namespace csl::ecs {
     struct manager { // manage an entitiy collection
         // entities and components are synchronized by index
 
-        static_assert(details::mp::are_unique_v<ts_components...>);
+        static_assert(details::mp::is_uniqued_v<std::tuple<ts_components...>>);
 
         using entity_type             = typename ecs::entity<ts_components...>;
         using contract_type           = ecs::contract<ts_components...>;
@@ -243,7 +269,7 @@ namespace csl::ecs {
             static_assert(sizeof...(requiered_components) == sizeof...(requiered_components_args));
             static_assert(sizeof...(requiered_components) != 0);
             static_assert((components_type::template contains<requiered_components> && ...));
-            static_assert(details::mp::are_unique_v<requiered_components...>);
+            static_assert(details::mp::is_uniqued_v<std::tuple<requiered_components...>>);
 
             auto [entity_id, entity_persistent_id] = create_index();
             auto & entity                          = entities.at(entity_id);
@@ -379,14 +405,11 @@ namespace csl::ecs {
             return entities.at(id).components_mask[components_type::template index_of<component>];
         }
         template <typename... requiered_components>
-        bool entity_has_components(id_type id) const {
+        [[nodiscard]] bool entity_has_components(id_type id) const {
             static_assert((components_type::template contains<requiered_components> && ...));
 
-            auto const filter = details::mp::as_bitset(
-                typename components_type::as_type_pack{},
-                details::mp::type_pack<requiered_components...>{}
-            );
-            return (filter & entity_at(id).components_mask) == filter;
+            auto const & mask = entity_at(id).components_mask;
+            return (true and ... and mask[components_type::template index_of<requiered_components>]);
         }
 
         template <typename component>

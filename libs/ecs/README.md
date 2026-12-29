@@ -10,6 +10,19 @@ Part of [CppShelf](https://github.com/GuillaumeDua/CppShelf) - a collection of s
 #include <csl/ecs.hpp>
 ```
 
+## Standalone, or with csl::mp
+
+`ecs.hpp` has no dependency beyond the standard library.  
+When `<csl/mp.hpp>` is included first, `csl::ecs` uses its type traits and algorithms instead of its embedded copies:
+
+```cpp
+#include <csl/mp.hpp>  // optional, must come first to be detected
+#include <csl/ecs.hpp>
+```
+
+> **Warning**: pick one of the two forms for the whole program.  
+> Mixing them across translation units breaks the one-definition rule.
+
 ## Usage
 
 `csl::ecs::manager<components...>` owns the entities and one contiguous storage per component type.  

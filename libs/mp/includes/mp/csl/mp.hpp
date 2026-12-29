@@ -77,6 +77,7 @@ namespace csl::mp::_::pp_options {
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <array>
 #include <utility>
 
@@ -249,10 +250,19 @@ namespace csl::mp::concepts {
     concept std_array = type_traits::is_std_array_v<std::remove_cvref_t<T>>;
 
     template <typename To, typename... From>
+    concept brace_constructible_from = requires { To{std::declval<From>()...}; };
+
+    template <typename To, typename... From>
     concept non_narrowing_constructible_from =
         (std::is_reference_v<To> and std::constructible_from<To, From...>) // bindability
-        or requires { To{std::declval<From>()...}; }; // constructibility
+        or brace_constructible_from<To, From...>; // constructibility
 } // namespace csl::mp::concepts
+
+namespace csl::mp {
+    // type_pack: carries types without instantiating nor storing them, unlike tuple
+    template <typename...>
+    struct type_pack {};
+} // namespace csl::mp
 
 // csl::mp relies on STL's tuplelike API, rather than adapting to it
 // - Need to check if worthy from performances perspective
