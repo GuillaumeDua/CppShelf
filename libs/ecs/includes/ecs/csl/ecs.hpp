@@ -31,7 +31,6 @@ namespace csl::ecs::details::mp {
     using csl::mp::type_traits::is_uniqued_v;
     using csl::mp::functions::for_each;
     using csl::mp::concepts::brace_constructible_from;
-    using csl::mp::type_pack;
 #else
     // Adapted from csl::mp, restricted to std::tuple. Keep the semantics in sync.
     template <typename, typename>
@@ -69,9 +68,6 @@ namespace csl::ecs::details::mp {
     template <typename tuple_type>
     constexpr static auto is_uniqued_v = is_uniqued<tuple_type>::value;
 
-    template <typename...>
-    struct type_pack {};
-
     template <typename To, typename... From>
     concept brace_constructible_from = requires { To{std::declval<From>()...}; };
 
@@ -103,8 +99,6 @@ namespace csl::ecs {
         constexpr static inline bool contains = details::mp::contains_v<std::tuple<ts_components...>, T>;
 
         using mask_type = std::bitset<sizeof...(ts_components)>;
-
-        using as_type_pack = details::mp::type_pack<ts_components...>;
     };
 
     template <typename... ts_components>
@@ -320,21 +314,18 @@ namespace csl::ecs {
                 entities[index].reset(index);
             entity_creation_index = 0;
         }
-        void reorder() { // reorder (optimize) internal storage and indexes
-            // warning : all previously acquiered reference to content (entities, components) may be
-            // invalidated then.
+        // reorder (optimize) internal storage and indexes
+        // WARNING : all previously acquiered reference to content (entities, components) may be invalidated then.
+        void reorder() { 
 
             if (not need_reorder)
                 return;
             need_reorder = false;
 
-            auto const entity_comparator
-                = [](entity_type const & lhs_entity, entity_type const & rhs_entity) {
-                      return lhs_entity.is_alive && not rhs_entity.is_alive;
-                  };
-            // BUG: std::sort is unstable, and the swap-based relocation below requires alive entities to keep their relative order.
-            //  Otherwise components end up attached to the wrong entity.
-            std::sort(std::begin(entities), std::end(entities), entity_comparator);
+            // Alive entities keep their relative order
+            std::stable_partition(std::begin(entities), std::end(entities), [](entity_type const & entity) {
+                return entity.is_alive;
+            });
 
             // reorder alive entities
             for (std::size_t entity_it{0}; entity_it < entity_creation_index; ++entity_it) {

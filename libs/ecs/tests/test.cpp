@@ -22,7 +22,6 @@
 TEST_CASE("ecs: uses csl::mp when included first", "[ecs][compile_time]") {
     using tuple_type = std::tuple<int, char>;
     STATIC_REQUIRE(&csl::ecs::details::mp::index_of_v<tuple_type, char> == &csl::mp::type_traits::index_of_v<tuple_type, char>);
-    STATIC_REQUIRE(std::is_same_v<csl::ecs::details::mp::type_pack<int, char>, csl::mp::type_pack<int, char>>);
 }
 #elif defined(CSL_MP__INCLUDED)
 # error "the standalone tests must not include csl::mp"
@@ -128,6 +127,38 @@ TEST_CASE("ecs::manager: create, destroy, reorder, match a contract", "[ecs]") {
     const auto last_index = manager.convert_to_index(4);
     CHECK(last_index == 2);
     CHECK(manager.entity_get_component<int>(last_index) == 44);
+}
+
+TEST_CASE("ecs::manager: reorder keeps components attached to their entity", "[ecs]") {
+    constexpr std::size_t count = 64;
+    csl::ecs::manager<std::size_t, std::string> manager{ count };
+
+    // each component holds the persistent id of its owner
+    for (std::size_t index = 0; index < count; ++index)
+        manager.create_entity<std::size_t, std::string>(index, std::to_string(index));
+
+    const auto check_components = [&manager](std::size_t expected_count) {
+        REQUIRE(manager.entities_count() == expected_count);
+        manager.for_each_entities(
+            csl::ecs::contract<std::size_t, std::string>{},
+            [&](auto & entity, std::size_t & number, std::string & text) {
+                CHECK(number == entity.persistent_id);
+                CHECK(text == std::to_string(entity.persistent_id));
+                CHECK(manager.convert_to_index(entity.persistent_id) == entity.id);
+            }
+        );
+    };
+
+    for (std::size_t index = 0; index < count; index += 3)
+        manager.destroy_entity(index);
+    manager.reorder();
+    check_components(42);
+
+    // storage already permuted by the first reorder
+    for (std::size_t index = 1; index < 42; index += 2)
+        manager.destroy_entity(index);
+    manager.reorder();
+    check_components(21);
 }
 
 TEST_CASE("ecs::manager: create_entity from values", "[ecs]") {
