@@ -12,8 +12,10 @@
 #include <bitset>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
@@ -92,8 +94,18 @@ namespace csl::ecs::details {
 }
 
 namespace csl::ecs {
-    using id_type            = std::size_t;
-    using persistent_id_type = std::size_t;
+    using id_type = std::size_t;
+
+    /// @brief Designates one entity for its whole lifetime, across `manager::reorder()`
+    /// @note Default-constructed: designates no entity
+    /// @warning `generation` overflows after 2^32 - 1 entities created in the same slot, then restarts at 1.
+    ///          From there, the handle of a destroyed entity may designate a newer one.
+    struct entity_handle {
+        std::uint32_t slot       = 0;
+        std::uint32_t generation = 0; // distinguishes the successive entities of a slot
+
+        friend bool operator==(const entity_handle &, const entity_handle &) = default;
+    };
 
     template <typename... ts_components>
     struct components { // MP helper for component types
@@ -122,15 +134,14 @@ namespace csl::ecs {
         operator id_type() const { return id; }
 
         void reset(id_type new_id) { // create a valid entry
-            id            = new_id;
-            persistent_id = new_id;
-            is_alive      = false;
+            id       = new_id;
+            is_alive = false;
             components_mask.reset();
         }
 
-        id_type            id;               // unique per entity, index in the storage.
-        persistent_id_type persistent_id;    // allow persistent access, even if `id` changed
-        bool               is_alive = false; // !to_garbage
+        id_type       id;               // unique per entity, index in the storage.
+        entity_handle handle;           // allow persistent access, even if `id` changed
+        bool          is_alive = false; // !to_garbage
         typename components_type::mask_type components_mask; // ts_components -> bools "is_active"
     };
 
@@ -222,19 +233,22 @@ namespace csl::ecs {
 
             return entities.at(id);
         }
-        auto convert_to_index(persistent_id_type persistent_id) {
-            auto entity_id{persistent_indexes.at(persistent_id)};
+        /// @return the current id of the entity, or `std::nullopt` if it was destroyed
+        /// @pre `handle` comes from this manager
+        [[nodiscard]] std::optional<id_type> find(entity_handle handle) const noexcept {
+            if (handle.slot >= ids_by_slot.size())
+                return std::nullopt;
 
-            assert(entity_at(entity_id).persistent_id == persistent_id);
-            // todo : check if persistent_id is still valid
-            assert(entity_at(entity_id).is_alive);
-
-            return entity_id;
+            auto const   id     = ids_by_slot[handle.slot];
+            auto const & entity = entities[id];
+            if (not entity.is_alive or entity.handle != handle)
+                return std::nullopt;
+            return id;
         }
 
         auto create_index() { // create a new initialized entity
             // like std::vector, double capacity if needed
-            // return the entity id, and its persistent id
+            // return the entity id, and its handle
 
             assert(entity_creation_index <= size());
             assert(capacity() >= size());
@@ -246,10 +260,13 @@ namespace csl::ecs {
             auto   index{entity_creation_index++};
             auto & entity = entities.at(index);
             assert(not entity.is_alive);
+            // Not incremented on destruction, as `is_alive` can be written without calling `destroy_entity`
+            if (++entity.handle.generation == 0)
+                entity.handle.generation = 1; // 0 means "no entity"
             entity.components_mask.reset();
             entity.is_alive = true;
 
-            return std::make_tuple(entity.id, entity.persistent_id);
+            return std::make_tuple(entity.id, entity.handle);
         }
 
         // returned references may point to the wrong element after reordering
@@ -258,8 +275,8 @@ namespace csl::ecs {
             static_assert((components_type::template contains<requiered_components> && ...));
             static_assert((std::is_default_constructible_v<requiered_components> && ...));
 
-            auto [entity_id, entity_persistent_id] = create_index();
-            auto & entity                          = entities.at(entity_id);
+            auto [entity_id, handle] = create_index();
+            auto & entity            = entities.at(entity_id);
 
             using return_type = std::tuple<entity_type &, std::tuple<requiered_components &...>>;
             return return_type{
@@ -277,8 +294,8 @@ namespace csl::ecs {
             static_assert((components_type::template contains<requiered_components> && ...));
             static_assert(details::mp::is_uniqued_v<std::tuple<requiered_components...>>);
 
-            auto [entity_id, entity_persistent_id] = create_index();
-            auto & entity                          = entities.at(entity_id);
+            auto [entity_id, handle] = create_index();
+            auto & entity            = entities.at(entity_id);
 
             using return_type = std::tuple<entity_type &, std::tuple<requiered_components &...>>;
             return return_type{
@@ -315,12 +332,10 @@ namespace csl::ecs {
 
         void destroy_entity(id_type id) {
             entity_at(id).is_alive = false;
-            // todo : invalidate persistent index
             need_reorder = true;
         }
 
         auto entities_count() const { return entity_creation_index; }
-        // BUG: persistent_indexes is not reset, so persistent ids resolve to the wrong entity after reorder() then clear()
         void clear() noexcept {
             for (std::size_t index{0}; index < capacity(); ++index)
                 entities[index].reset(index);
@@ -348,16 +363,16 @@ namespace csl::ecs {
                 }
                 if (entity_it != entity.id) { // update entity if needed
                     components.swap_index(entity_it, entity.id);
-                    entity.id                                   = entity_it;
-                    persistent_indexes.at(entity.persistent_id) = entity_it;
+                    entity.id                          = entity_it;
+                    ids_by_slot.at(entity.handle.slot) = entity_it;
                 }
             }
             // reorder dead entities
             for (std::size_t entity_it{entity_creation_index}; entity_it < entities.size(); ++entity_it) {
                 auto & entity = entities[entity_it];
                 if (entity_it != entity.id) { // update entity if needed
-                    entity.id                                   = entity_it;
-                    persistent_indexes.at(entity.persistent_id) = entity_it;
+                    entity.id                          = entity_it;
+                    ids_by_slot.at(entity.handle.slot) = entity_it;
                 }
             }
         }
@@ -406,6 +421,8 @@ namespace csl::ecs {
             return components.template get<component>(entity_id);
         }
 
+        // QUESTION: should entity.is_alive be enforced by (documented/implicit) contract,
+        //           so the check is removed from here (or debug-only ?)
         template <typename function_type>
         void for_each_entities(function_type func) { // for each (alive) entities
             for (id_type index{0}; index < entity_creation_index; ++index)
@@ -444,7 +461,7 @@ namespace csl::ecs {
     private:
 
         std::vector<entity_type> entities;
-        std::vector<id_type> persistent_indexes; // act a convertor [persistent_id_type -> id_type]
+        std::vector<id_type> ids_by_slot; // act a convertor [entity_handle::slot -> id_type]
         components_storage_type components;
         std::size_t             entity_creation_index{0};
         // keeps track of entity destruction, to avoid ineffective `reorder()` calls
@@ -457,7 +474,7 @@ namespace csl::ecs {
         }
         auto capacity() const {
             assert(entities.capacity() == components.capacity());
-            assert(entities.capacity() == persistent_indexes.capacity());
+            assert(entities.capacity() == ids_by_slot.capacity());
             return entities.capacity();
         }
         void reserve_capacity(std::size_t new_capacity) { // extend capacity
@@ -467,17 +484,21 @@ namespace csl::ecs {
 
             assert(new_capacity >= previous_capacity); // avoid useless calls
             assert(entities.capacity() == components.capacity());
-            assert(entities.capacity() == persistent_indexes.capacity());
+            assert(entities.capacity() == ids_by_slot.capacity());
+
+            if (not std::in_range<decltype(entity_handle::slot)>(new_capacity - 1))
+                throw std::length_error("ecs::manager : capacity exceeds the range of entity_handle::slot");
 
             entities.resize(new_capacity);
-            persistent_indexes.resize(new_capacity);
+            ids_by_slot.resize(new_capacity);
             components.resize(new_capacity);
 
             for (auto created_index{previous_capacity}; created_index < new_capacity;
                  ++created_index) {
                 auto & entity{entities[created_index]};
                 entity.reset(created_index);
-                persistent_indexes[created_index] = created_index;
+                entity.handle.slot         = static_cast<decltype(entity_handle::slot)>(created_index);
+                ids_by_slot[created_index] = created_index;
             }
         }
     };

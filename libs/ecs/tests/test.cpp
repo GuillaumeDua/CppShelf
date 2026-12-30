@@ -9,8 +9,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -98,12 +101,11 @@ TEST_CASE("ecs::manager: create, destroy, reorder, match a contract", "[ecs]") {
         manager.destroy_entity(entity);
     }
     { // 3
-        const auto [entity_id, entity_persistent_id] = manager.create_index();
+        const auto [entity_id, handle] = manager.create_index();
         manager.entity_add_component<int>(entity_id, 33);
     }
-    { // 4
-        manager.create_entity<double, int, std::string>(444., 44, "44444");
-    }
+    // 4
+    const auto last_handle = std::get<0>(manager.create_entity<double, int, std::string>(444., 44, "44444")).handle;
     REQUIRE(manager.entities_count() == 5);
 
     manager.reorder();
@@ -123,17 +125,17 @@ TEST_CASE("ecs::manager: create, destroy, reorder, match a contract", "[ecs]") {
     CHECK(manager.entity_get_component<int>(matched.at(1).get()) == 44);
     CHECK(manager.entity_get_component<std::string>(matched.at(1).get()) == "44444");
 
-    // persistent ids survive a reorder
-    const auto last_index = manager.convert_to_index(4);
-    CHECK(last_index == 2);
-    CHECK(manager.entity_get_component<int>(last_index) == 44);
+    // handles survive a reorder
+    const auto last_index = manager.find(last_handle);
+    REQUIRE(last_index == 2);
+    CHECK(manager.entity_get_component<int>(*last_index) == 44);
 }
 
 TEST_CASE("ecs::manager: reorder keeps components attached to their entity", "[ecs]") {
     constexpr std::size_t count = 64;
     csl::ecs::manager<std::size_t, std::string> manager{ count };
 
-    // each component holds the persistent id of its owner
+    // each component holds the slot of its owner
     for (std::size_t index = 0; index < count; ++index)
         manager.create_entity<std::size_t, std::string>(index, std::to_string(index));
 
@@ -142,9 +144,9 @@ TEST_CASE("ecs::manager: reorder keeps components attached to their entity", "[e
         manager.for_each_entities(
             csl::ecs::contract<std::size_t, std::string>{},
             [&](auto & entity, std::size_t & number, std::string & text) {
-                CHECK(number == entity.persistent_id);
-                CHECK(text == std::to_string(entity.persistent_id));
-                CHECK(manager.convert_to_index(entity.persistent_id) == entity.id);
+                CHECK(number == entity.handle.slot);
+                CHECK(text == std::to_string(entity.handle.slot));
+                CHECK(manager.find(entity.handle) == entity.id);
             }
         );
     };
@@ -159,6 +161,68 @@ TEST_CASE("ecs::manager: reorder keeps components attached to their entity", "[e
         manager.destroy_entity(index);
     manager.reorder();
     check_components(21);
+}
+
+TEST_CASE("ecs::manager: a handle never designates another entity", "[ecs]") {
+    csl::ecs::manager<int> manager{ 4 };
+    const auto create = [&manager](int value) { return std::get<0>(manager.create_entity<int>(value)).handle; };
+
+    const auto first = create(10);
+    const auto second = create(20);
+    CHECK(manager.find(first) == 0);
+    CHECK(manager.find(second) == 1);
+    CHECK(manager.find({}) == std::nullopt);
+    CHECK(manager.find({ .slot = 1000, .generation = 1 }) == std::nullopt);
+
+    SECTION("destroyed, then its slot is reused") {
+        manager.destroy_entity(0);
+        CHECK(manager.find(first) == std::nullopt);
+        manager.reorder();
+        CHECK(manager.find(first) == std::nullopt);
+        CHECK(manager.find(second) == 0);
+
+        std::vector<csl::ecs::entity_handle> created;
+        for (int value = 0; value < 3; ++value)
+            created.push_back(create(value));
+        CHECK(std::ranges::count(created, first.slot, &csl::ecs::entity_handle::slot) == 1);
+        CHECK(manager.find(first) == std::nullopt);
+        for (int value = 0; value < 3; ++value)
+            CHECK(manager.entity_get_component<int>(manager.find(created[static_cast<std::size_t>(value)]).value()) == value);
+    }
+    SECTION("clear, after a reorder") {
+        manager.destroy_entity(0);
+        manager.reorder();
+        manager.clear();
+        CHECK(manager.find(second) == std::nullopt);
+
+        for (int value = 0; value < 4; ++value)
+            create(value);
+        CHECK(manager.find(first) == std::nullopt);
+        CHECK(manager.find(second) == std::nullopt);
+        manager.for_each_entities([&](auto & entity) { CHECK(manager.find(entity.handle) == entity.id); });
+    }
+    SECTION("the capacity grows") {
+        for (int value = 0; value < 10; ++value)
+            create(value);
+        CHECK(manager.find(first) == 0);
+        CHECK(manager.find(second) == 1);
+    }
+}
+
+TEST_CASE("ecs::manager: generation overflow restarts at 1", "[ecs]") {
+    csl::ecs::manager<int> manager{ 1 };
+
+    std::get<0>(manager.create_entity<>()).handle.generation = std::numeric_limits<decltype(csl::ecs::entity_handle::generation)>::max();
+    manager.clear();
+
+    const auto handle = std::get<1>(manager.create_index());
+    CHECK(handle == csl::ecs::entity_handle{ .slot = 0, .generation = 1 });
+    CHECK(manager.find({}) == std::nullopt);
+}
+
+TEST_CASE("ecs::manager: capacity is limited by the range of a slot", "[ecs]") {
+    constexpr auto max_capacity = std::size_t{ std::numeric_limits<decltype(csl::ecs::entity_handle::slot)>::max() } + 1;
+    CHECK_THROWS_AS(csl::ecs::manager<int>{ max_capacity + 1 }, std::length_error);
 }
 
 TEST_CASE("ecs::manager: for_each_entities skips dead entities", "[ecs]") {
