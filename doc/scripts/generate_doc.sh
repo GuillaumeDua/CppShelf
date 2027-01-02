@@ -5,7 +5,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 # --- pinned tool versions ---
 # Release tags, matched by name from renovate.json; renaming them silently stops updates.
-DOXYGEN_RELEASE_TAG=Release_1_18_0
+DOXYGEN_RELEASE_TAG=Release_1_19_0
 DOXYGEN_AWESOME_CSS_RELEASE_TAG=v2.5.0
 
 # --- argument parsing ---
